@@ -46,6 +46,37 @@
     return blob;
   }
 
+  // A file kept in pieces (url.json lists them: {size, sha256, parts}), joined here into one Blob. A piece is asked for
+  // again when the connection drops, and pieces that are already here are not downloaded twice.
+  async function joinedBlob(url, onProgress) {
+    let cache = null; try { cache = await caches.open(CACHE); } catch (e) { /* no Cache Storage: plain download */ }
+    const base = abs(url) + '?stored=';
+    let list = null; try { const r = await fetch(url + '.json', {cache: 'no-store'}); if (r.ok) list = await r.json(); } catch (e) { /* offline */ }
+    if (!list) {
+      if (cache) for (const k of await cache.keys()) if (k.url.startsWith(base)) { const r = await cache.match(k); if (r) return r.blob(); }
+      throw new Error(url + ': offline and not stored');
+    }
+    const key = base + list.sha256;
+    if (cache) { const hit = await cache.match(key); if (hit) return hit.blob(); }
+    const blobs = []; let done = 0;
+    for (const part of list.parts) {
+      for (let tries = 1; ; tries++) {
+        try { blobs.push(await download(part + '?v=' + list.sha256.slice(0, 12), false, 0, p => onProgress && onProgress({type: 'progress', have: done + p.have, total: list.size}))); break; }
+        catch (e) { if (tries >= 4) throw e; await new Promise(r => setTimeout(r, 1000 * tries)); }
+      }
+      done += blobs[blobs.length - 1].size;
+    }
+    const blob = new Blob(blobs);
+    if (blob.size !== list.size) throw new Error(url + ': the pieces do not fit together (' + blob.size + ' of ' + list.size + ' bytes)');
+    if (cache) {
+      try {
+        for (const k of await cache.keys()) if (k.url.startsWith(base) && k.url !== key) await cache.delete(k);
+        await cache.put(key, new Response(blob, {headers: {'Content-Length': String(blob.size)}}));
+      } catch (e) { console.warn('[store] could not keep ' + url + ' in Cache Storage:', e); }
+    }
+    return blob;
+  }
+
   // Build /assets/... in MEMFS, file contents read from the assets.data bytes on first use.
   function mountLazy(FS, index, read) {
     const dirs = new Set();
@@ -73,7 +104,7 @@
     },
     async openAssets(onProgress) {
       const index = await (await fetch('assets_index.json', {cache: 'no-store'})).json();
-      const all = new Uint8Array(await (await cachedBlob('assets.data', onProgress)).arrayBuffer());
+      const all = new Uint8Array(await (await joinedBlob('assets.data', onProgress)).arrayBuffer());
       const read = (offset, len) => all.subarray(offset, offset + len);
       return {index, mode: 'cache storage', mount: FS => mountLazy(FS, index, read)};
     },
