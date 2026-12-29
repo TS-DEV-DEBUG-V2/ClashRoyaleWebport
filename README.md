@@ -23,3 +23,7 @@ const endpoint = "https://nostaliga.fun";
 ```
 
 The server's code: https://github.com/TS-DEV-DEBUG-V2/ClashRoyaleWebportServer-
+
+# Static recompiled by tsarm32_64recomp-alpha (:
+# thank you tsarm32_64recomp-alpha 
+# (i made it btw)
