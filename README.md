@@ -2,8 +2,6 @@
 
 Webport by TS (pls @) | https://nostaliga.fun
 
-**Keep this repository private:** it contains Supercell's game files.
-
 ## Run it
 
 ```
